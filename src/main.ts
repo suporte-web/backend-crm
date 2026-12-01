@@ -5,9 +5,11 @@ import { AppModule } from './app.module';
 import { setupSwagger } from './config/swagger';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { configurarCorpoHttp } from './config/http-body';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  configurarCorpoHttp(app);
 
   app.set('trust proxy', true);
 
