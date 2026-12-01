@@ -63,6 +63,7 @@ export class VisitasService {
     private readonly sac: AtendimentoSacService,
     private readonly config: ConfigService,
   ) {}
+
   private async transacao<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
     for (let i = 0; i < 3; i++) {
       try {
@@ -81,6 +82,7 @@ export class VisitasService {
     }
     throw new ConflictException('Atualize e tente novamente.');
   }
+
   private async registro(tx: Tx, u: UsuarioVisita, id: string) {
     const v = await tx.visitaCliente.findUnique({
       where: { id },
@@ -90,6 +92,7 @@ export class VisitasService {
     exigirAcesso(u, v.responsavelId);
     return v;
   }
+
   private async evento(
     tx: Tx,
     u: UsuarioVisita,
@@ -113,6 +116,7 @@ export class VisitasService {
       },
     });
   }
+
   private async responsavel(tx: Tx, id: string) {
     const usuario = await tx.user.findUnique({
       where: { id },
@@ -131,6 +135,7 @@ export class VisitasService {
         'Selecione um responsável ativo da equipe de atendimento.',
       );
   }
+
   private async participantes(tx: Tx, dados: ParticipanteVisitaDto[]) {
     const usuarios = new Set<string>();
     const emails = new Set<string>();
@@ -168,6 +173,7 @@ export class VisitasService {
     }
     return resultado;
   }
+
   async criar(u: UsuarioVisita, d: CriarVisitaDto) {
     exigirGestor(u);
     const id = await this.transacao(async (tx) => {
@@ -209,6 +215,7 @@ export class VisitasService {
     });
     return this.detalhe(u, id);
   }
+
   async listar(u: UsuarioVisita, d: FiltroVisitaDto) {
     exigirPerfil(u);
     const fim = d.fim ? new Date(d.fim) : undefined;
@@ -264,6 +271,7 @@ export class VisitasService {
       ),
     };
   }
+
   async opcoes(u: UsuarioVisita) {
     exigirPerfil(u);
     const usuarios = await this.prisma.user.findMany({
@@ -317,9 +325,11 @@ export class VisitasService {
       },
     });
   }
+
   async historico(u: UsuarioVisita, id: string) {
     return (await this.detalhe(u, id)).historico;
   }
+
   async atualizar(u: UsuarioVisita, id: string, d: AtualizarVisitaDto) {
     exigirGestor(u);
     await this.transacao(async (tx) => {
@@ -366,6 +376,7 @@ export class VisitasService {
     });
     return { sucesso: true };
   }
+
   private async adicionarParticipantesTx(
     tx: Tx,
     u: UsuarioVisita,
@@ -406,6 +417,7 @@ export class VisitasService {
       data: { atualizadoEm: new Date() },
     });
   }
+
   async adicionarParticipantes(
     u: UsuarioVisita,
     id: string,
@@ -438,6 +450,7 @@ export class VisitasService {
     });
     return { sucesso: true };
   }
+
   private async salvarReagendamento(
     tx: Tx,
     u: UsuarioVisita,
@@ -473,6 +486,7 @@ export class VisitasService {
       d.motivo,
     );
   }
+
   async reagendar(u: UsuarioVisita, id: string, d: ReagendarVisitaDto) {
     await this.transacao(async (tx) => {
       const v = await this.registro(tx, u, id);
@@ -481,6 +495,7 @@ export class VisitasService {
     });
     return { sucesso: true };
   }
+
   async realizar(u: UsuarioVisita, id: string, d: RealizarVisitaDto) {
     await this.transacao(async (tx) => {
       const v = await this.registro(tx, u, id);
@@ -537,6 +552,7 @@ export class VisitasService {
     });
     return { sucesso: true };
   }
+
   async validar(u: UsuarioVisita, id: string, d: ValidarVisitaDto) {
     exigirGestor(u);
     await this.transacao(async (tx) => {
@@ -593,6 +609,7 @@ export class VisitasService {
     });
     return { sucesso: true };
   }
+
   async posVisita(u: UsuarioVisita, id: string, d: PosVisitaDto) {
     await this.transacao(async (tx) => {
       const v = await this.registro(tx, u, id);
@@ -688,6 +705,7 @@ export class VisitasService {
     });
     return { sucesso: true };
   }
+
   async concluir(u: UsuarioVisita, id: string) {
     await this.transacao(async (tx) => {
       const v = await this.registro(tx, u, id);
@@ -711,12 +729,14 @@ export class VisitasService {
     });
     return { sucesso: true };
   }
+
   private diretorio() {
     return (
       this.config.get<string>('VISITAS_UPLOAD_DIR') ||
       join(process.cwd(), 'private-uploads', 'visitas')
     );
   }
+
   async anexar(
     u: UsuarioVisita,
     id: string,
@@ -769,6 +789,7 @@ export class VisitasService {
     }
     return { sucesso: true };
   }
+  
   async baixar(u: UsuarioVisita, id: string, anexoId: string) {
     await this.registro(this.prisma, u, id);
     const a = await this.prisma.visitaAnexo.findFirst({
