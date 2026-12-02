@@ -361,6 +361,12 @@ export class CadastrosService {
       return {
         ...dadosCadastro,
         responsavel: cadastro.responsavel?.name ?? responsavel,
+        proximaAcao:
+          metadata && typeof metadata === 'object' && !Array.isArray(metadata) && typeof metadata.nextAction === 'string'
+            ? metadata.nextAction : null,
+        volumeMensalEstimado:
+          metadata && typeof metadata === 'object' && !Array.isArray(metadata) && typeof metadata.monthlyEstimatedValue === 'string'
+            ? metadata.monthlyEstimatedValue : null,
         leadCadastro: leadCadastro
           ? {
               id: leadCadastro.id,

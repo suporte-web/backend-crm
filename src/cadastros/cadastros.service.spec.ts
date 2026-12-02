@@ -5,6 +5,21 @@ import { PrismaService } from '../prisma/prisma.service';
 import { UserRole } from '@prisma/client';
 
 describe('Modalidade do cadastro', () => {
+  it('lista os campos comerciais usados na exportação sem devolver o JSON completo do lead', async () => {
+    const prisma = {
+      roleScreenPermission: { findMany: async () => [] },
+      client: { findMany: jest.fn().mockResolvedValue([{
+        id: 'cadastro-exportar', modalidadeCadastro: 'LEAD', responsavel: { name: 'Responsável' },
+        leadCadastro: { id: 'lead-exportar', source: 'manual', status: 'cotacao', email: null,
+          metadata: { nextAction: 'Enviar proposta', monthlyEstimatedValue: '12.500,50', logoUrl: 'imagem-base64' },
+        },
+      }]) },
+    };
+    const service = new CadastrosService(prisma as unknown as PrismaService);
+    const [cadastro] = await service.listar({ sub: 'admin', email: 'admin@example.test', role: UserRole.ADMIN });
+    expect(cadastro).toMatchObject({ proximaAcao: 'Enviar proposta', volumeMensalEstimado: '12.500,50' });
+    expect(cadastro.leadCadastro).not.toHaveProperty('metadata');
+  });
   const usuario = {
     sub: 'comercial-1',
     email: 'teste@empresa.com',
