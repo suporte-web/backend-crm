@@ -1466,6 +1466,23 @@ export class ClientsService {
     this.ensureInternalUser(user);
 
     const existingClient = await this.getClientOrFail(id);
+    const document =
+      dto.document !== undefined
+        ? this.normalizeDocument(dto.document)
+        : undefined;
+
+    if (document) {
+      const documentInUse = await this.prisma.client.findFirst({
+        where: { document, id: { not: id } },
+        select: { id: true },
+      });
+      if (documentInUse) {
+        throw new ConflictException(
+          'Já existe um cadastro com este CPF ou CNPJ. Revise o documento informado.',
+        );
+      }
+    }
+
     const sanitizedName =
       dto.name !== undefined ? this.sanitize(dto.name) : undefined;
     const sanitizedEmail =
@@ -1499,7 +1516,7 @@ export class ClientsService {
       email !== undefined && email !== existingClient.user?.email
         ? 'e-mail'
         : null,
-      dto.document !== undefined && dto.document !== existingClient.document
+      document !== undefined && document !== existingClient.document
         ? 'documento'
         : null,
       dto.phone !== undefined && dto.phone !== existingClient.phone
@@ -1607,7 +1624,7 @@ export class ClientsService {
       const updatedClient = await tx.client.update({
         where: { id },
         data: {
-          document: dto.document,
+          document,
           phone: dto.phone,
           companyName: dto.companyName,
           legalName: dto.legalName,
@@ -1685,6 +1702,27 @@ export class ClientsService {
       }
 
       return updatedClient;
+    }).catch((error: unknown) => {
+      // A consulta prévia não impede duas edições simultâneas do mesmo documento.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const target = error.meta?.target;
+        const adapterError = error.meta?.driverAdapterError as
+          | { cause?: { constraint?: { fields?: string[] } } }
+          | undefined;
+        const documentConflict =
+          (Array.isArray(target) && target.includes('document')) ||
+          target === 'Client_document_key' ||
+          adapterError?.cause?.constraint?.fields?.includes('document');
+        if (documentConflict) {
+          throw new ConflictException(
+            'Já existe um cadastro com este CPF ou CNPJ. Revise o documento informado.',
+          );
+        }
+      }
+      throw error;
     });
 
     await this.auditLogsService.create({

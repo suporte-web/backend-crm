@@ -18,111 +18,290 @@ import {
   filtroResponsavelCadastro,
 } from '../common/permissoes-cadastros';
 import { hasAnyRole } from '../common/user-roles';
-import { filtroEmpresaConsultora, validarEmpresaCadastro } from '../common/empresa-consultora-access';
+import {
+  filtroEmpresaConsultora,
+  validarEmpresaCadastro,
+} from '../common/empresa-consultora-access';
 import { capturarProspeccao } from '../common/prospeccao';
 import { resolverSegmentoCadastro } from '../segmentos/segmentos.service';
 import { validarFotoCadastro } from '../common/foto-cadastro';
-import { listarResponsaveisComerciais, resolverResponsavelComercial } from './responsavel-comercial';
+import {
+  listarResponsaveisComerciais,
+  resolverResponsavelComercial,
+} from './responsavel-comercial';
 import type { AuthUser } from '../auth/types/auth-user.type';
-import { AlterarModalidadeDto, AtualizarEtapaCadastroDto, CriarCadastroDto, DadosComerciaisCadastroDto, ETAPAS_FUNIL_COMERCIAL } from './dtos/cadastro.dto';
+import {
+  AlterarModalidadeDto,
+  AtualizarEtapaCadastroDto,
+  CriarCadastroDto,
+  DadosComerciaisCadastroDto,
+  ETAPAS_FUNIL_COMERCIAL,
+} from './dtos/cadastro.dto';
 
 @Injectable()
 export class CadastrosService {
   constructor(private readonly prisma: PrismaService) {}
 
   async listarResponsaveis(user: AuthUser) {
-    if (!(await modalidadesPermitidas(this.prisma, user)).length) throw new ForbiddenException('Seu perfil não pode consultar responsáveis dos cadastros.');
+    if (!(await modalidadesPermitidas(this.prisma, user)).length)
+      throw new ForbiddenException(
+        'Seu perfil não pode consultar responsáveis dos cadastros.',
+      );
     return listarResponsaveisComerciais(this.prisma, user);
   }
 
   async atualizarFoto(user: AuthUser, id: string, fotoUrl: string) {
     if (!hasAnyRole(user, ['ADMIN', 'GESTAO', 'COMERCIAL', 'CONSULTORA']))
-      throw new ForbiddenException('Seu perfil não pode alterar a foto do cadastro.');
+      throw new ForbiddenException(
+        'Seu perfil não pode alterar a foto do cadastro.',
+      );
     const foto = validarFotoCadastro(fotoUrl);
     await this.obter(user, id);
-    return this.prisma.$transaction(async tx => {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM "Client" WHERE id = ${id} FOR UPDATE`);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Client" WHERE id = ${id} FOR UPDATE`,
+      );
       const cadastro = await tx.client.findUnique({ where: { id } });
       if (!cadastro) throw new NotFoundException('Cadastro não encontrado.');
       validarEmpresaCadastro(user, cadastro);
-      const lead = await this.garantirLeadFunil(tx, cadastro, user, cadastro.modalidadeCadastro === 'CLIENTE' ? 'venda_efetivada' : 'entrada_leads');
-      const anteriores = lead.metadata && typeof lead.metadata === 'object' && !Array.isArray(lead.metadata) ? lead.metadata : {};
-      await tx.lead.update({ where: { id: lead.id }, data: { metadata: { ...anteriores, logoUrl: foto }, updatedById: user.sub } });
-      await tx.auditLog.create({ data: { category: 'CLIENT', action: 'CUSTOM', userId: user.sub, targetType: 'Client', targetId: id, message: foto ? 'Foto do cadastro atualizada.' : 'Foto do cadastro removida.' } });
+      const lead = await this.garantirLeadFunil(
+        tx,
+        cadastro,
+        user,
+        cadastro.modalidadeCadastro === 'CLIENTE'
+          ? 'venda_efetivada'
+          : 'entrada_leads',
+      );
+      const anteriores =
+        lead.metadata &&
+        typeof lead.metadata === 'object' &&
+        !Array.isArray(lead.metadata)
+          ? lead.metadata
+          : {};
+      await tx.lead.update({
+        where: { id: lead.id },
+        data: {
+          metadata: { ...anteriores, logoUrl: foto },
+          updatedById: user.sub,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          category: 'CLIENT',
+          action: 'CUSTOM',
+          userId: user.sub,
+          targetType: 'Client',
+          targetId: id,
+          message: foto
+            ? 'Foto do cadastro atualizada.'
+            : 'Foto do cadastro removida.',
+        },
+      });
       return { fotoUrl: foto };
     });
   }
 
   private dadosComerciais(dto: DadosComerciaisCadastroDto) {
     const volume = dto.volumeMensalEstimado?.trim();
-    if (volume && !/^(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[,.]\d{1,2})?)$/.test(volume))
-      throw new BadRequestException('Informe um volume mensal válido em reais, por exemplo 12.500,00.');
+    if (
+      volume &&
+      !/^(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[,.]\d{1,2})?)$/.test(volume)
+    )
+      throw new BadRequestException(
+        'Informe um volume mensal válido em reais, por exemplo 12.500,00.',
+      );
     return {
-      ...(dto.fotoUrl !== undefined ? { logoUrl: validarFotoCadastro(dto.fotoUrl) } : {}),
-      ...(dto.proximaAcao !== undefined ? { nextAction: dto.proximaAcao.trim() } : {}),
-      ...(dto.responsavel !== undefined ? { responsible: dto.responsavel.trim() } : {}),
-      ...(dto.volumeMensalEstimado !== undefined ? { monthlyEstimatedValue: dto.volumeMensalEstimado.trim() } : {}),
+      ...(dto.fotoUrl !== undefined
+        ? { logoUrl: validarFotoCadastro(dto.fotoUrl) }
+        : {}),
+      ...(dto.proximaAcao !== undefined
+        ? { nextAction: dto.proximaAcao.trim() }
+        : {}),
+      ...(dto.responsavel !== undefined
+        ? { responsible: dto.responsavel.trim() }
+        : {}),
+      ...(dto.volumeMensalEstimado !== undefined
+        ? { monthlyEstimatedValue: dto.volumeMensalEstimado.trim() }
+        : {}),
     };
   }
 
-  private async garantirLeadFunil(tx: Prisma.TransactionClient, cadastro: Client, user: AuthUser, etapa: string) {
+  private async garantirLeadFunil(
+    tx: Prisma.TransactionClient,
+    cadastro: Client,
+    user: AuthUser,
+    etapa: string,
+  ) {
     let lead = await tx.lead.findUnique({ where: { cadastroId: cadastro.id } });
     if (!lead && cadastro.sourceLeadId) {
       lead = await tx.lead.findUnique({ where: { id: cadastro.sourceLeadId } });
       if (lead?.cadastroId && lead.cadastroId !== cadastro.id)
-        throw new ConflictException('Este lead já está vinculado a outro cadastro.');
-      if (lead) lead = await tx.lead.update({ where: { id: lead.id }, data: { cadastroId: cadastro.id } });
+        throw new ConflictException(
+          'Este lead já está vinculado a outro cadastro.',
+        );
+      if (lead)
+        lead = await tx.lead.update({
+          where: { id: lead.id },
+          data: { cadastroId: cadastro.id },
+        });
     }
     if (lead) return lead;
-    const contato = await tx.clientContact.findFirst({ where: { clientId: cadastro.id }, orderBy: { isPrimary: 'desc' } });
-    lead = await tx.lead.create({ data: {
-      cadastroId: cadastro.id,
-      name: contato?.name || cadastro.companyName || 'Contato',
-      company: cadastro.companyName,
-      email: contato?.email,
-      phone: contato?.phone || cadastro.phone,
-      ...normalizarContatoLead(contato?.email, contato?.phone || cadastro.phone),
-      source: 'manual', status: etapa, notes: cadastro.notes,
-      convertidoParaCliente: cadastro.modalidadeCadastro === 'CLIENTE',
-      createdAt: cadastro.createdAt,
-      createdById: user.sub, updatedById: user.sub,
-      prospectedById: cadastro.prospectedById, prospectedByName: cadastro.prospectedByName,
-      metadata: { clientId: cadastro.id, ...(cadastro.segment ? { segment: cadastro.segment } : {}) },
-      timeline: { create: { type: 'CREATED_MANUAL', title: 'Cadastro incluído no funil', description: 'Acompanhamento comercial vinculado ao cadastro.', createdById: user.sub } },
-    } });
-    await tx.client.update({ where: { id: cadastro.id }, data: { sourceLeadId: lead.id } });
-    await tx.timelineEvent.create({ data: { clientId: cadastro.id, type: 'LEAD_UPDATED', title: 'Cadastro incluído no funil', description: `Acompanhamento comercial iniciado na etapa ${etapa}.`, createdById: user.sub } });
-    await tx.auditLog.create({ data: { category: 'CLIENT', action: 'CUSTOM', userId: user.sub, targetType: 'Client', targetId: cadastro.id, message: 'Cadastro vinculado ao funil comercial.', details: { leadId: lead.id, etapa } } });
+    const contato = await tx.clientContact.findFirst({
+      where: { clientId: cadastro.id },
+      orderBy: { isPrimary: 'desc' },
+    });
+    lead = await tx.lead.create({
+      data: {
+        cadastroId: cadastro.id,
+        name: contato?.name || cadastro.companyName || 'Contato',
+        company: cadastro.companyName,
+        email: contato?.email,
+        phone: contato?.phone || cadastro.phone,
+        ...normalizarContatoLead(
+          contato?.email,
+          contato?.phone || cadastro.phone,
+        ),
+        source: 'manual',
+        status: etapa,
+        notes: cadastro.notes,
+        convertidoParaCliente: cadastro.modalidadeCadastro === 'CLIENTE',
+        createdAt: cadastro.createdAt,
+        createdById: user.sub,
+        updatedById: user.sub,
+        prospectedById: cadastro.prospectedById,
+        prospectedByName: cadastro.prospectedByName,
+        metadata: {
+          clientId: cadastro.id,
+          ...(cadastro.segment ? { segment: cadastro.segment } : {}),
+        },
+        timeline: {
+          create: {
+            type: 'CREATED_MANUAL',
+            title: 'Cadastro incluído no funil',
+            description: 'Acompanhamento comercial vinculado ao cadastro.',
+            createdById: user.sub,
+          },
+        },
+      },
+    });
+    await tx.client.update({
+      where: { id: cadastro.id },
+      data: { sourceLeadId: lead.id },
+    });
+    await tx.timelineEvent.create({
+      data: {
+        clientId: cadastro.id,
+        type: 'LEAD_UPDATED',
+        title: 'Cadastro incluído no funil',
+        description: `Acompanhamento comercial iniciado na etapa ${etapa}.`,
+        createdById: user.sub,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        category: 'CLIENT',
+        action: 'CUSTOM',
+        userId: user.sub,
+        targetType: 'Client',
+        targetId: cadastro.id,
+        message: 'Cadastro vinculado ao funil comercial.',
+        details: { leadId: lead.id, etapa },
+      },
+    });
     return lead;
   }
 
-  async atualizarEtapa(user: AuthUser, id: string, dto: AtualizarEtapaCadastroDto) {
+  async atualizarEtapa(
+    user: AuthUser,
+    id: string,
+    dto: AtualizarEtapaCadastroDto,
+  ) {
     if (!hasAnyRole(user, ['ADMIN', 'GESTAO', 'COMERCIAL', 'CONSULTORA']))
-      throw new ForbiddenException('Seu perfil não pode alterar a etapa do funil.');
+      throw new ForbiddenException(
+        'Seu perfil não pode alterar a etapa do funil.',
+      );
     if (!(ETAPAS_FUNIL_COMERCIAL as readonly string[]).includes(dto.etapa))
-      throw new BadRequestException('Selecione uma etapa válida do funil comercial.');
+      throw new BadRequestException(
+        'Selecione uma etapa válida do funil comercial.',
+      );
     await this.obter(user, id);
-    return this.prisma.$transaction(async tx => {
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM "Client" WHERE id = ${id} FOR UPDATE`);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "Client" WHERE id = ${id} FOR UPDATE`,
+      );
       const cadastro = await tx.client.findUnique({ where: { id } });
       if (!cadastro) throw new NotFoundException('Cadastro não encontrado.');
       validarEmpresaCadastro(user, cadastro);
       const lead = await this.garantirLeadFunil(tx, cadastro, user, dto.etapa);
       const comerciais = this.dadosComerciais(dto);
-      const responsavel = await resolverResponsavelComercial(tx, user, dto.responsavelId, cadastro.responsavelId, cadastro.empresaConsultoraId);
+      const responsavel = await resolverResponsavelComercial(
+        tx,
+        user,
+        dto.responsavelId,
+        cadastro.responsavelId,
+        cadastro.empresaConsultoraId,
+      );
       if (responsavel) {
-        await tx.client.update({ where: { id }, data: { responsavelId: responsavel.id } });
+        await tx.client.update({
+          where: { id },
+          data: { responsavelId: responsavel.id },
+        });
         comerciais.responsible = responsavel.name;
       }
-      if (lead.status === dto.etapa && !Object.keys(comerciais).length) return lead;
-      const anteriores = lead.metadata && typeof lead.metadata === 'object' && !Array.isArray(lead.metadata) ? lead.metadata : {};
-      const atualizado = await tx.lead.update({ where: { id: lead.id }, data: {
-        status: dto.etapa, updatedById: user.sub,
-        metadata: { ...anteriores, ...comerciais },
-        timeline: { create: { type: 'UPDATED', title: 'Acompanhamento comercial atualizado', description: 'Etapa, próxima ação, responsável ou volume mensal atualizados pelo cadastro.', createdById: user.sub } },
-      } });
-      await tx.timelineEvent.create({ data: { clientId: id, type: 'LEAD_UPDATED', title: 'Acompanhamento comercial atualizado', description: 'Etapa, próxima ação, responsável ou volume mensal atualizados.', createdById: user.sub } });
-      await tx.auditLog.create({ data: { category: 'CLIENT', action: 'CUSTOM', userId: user.sub, targetType: 'Client', targetId: id, message: 'Acompanhamento comercial atualizado no cadastro.', details: { anterior: lead.status, atual: dto.etapa, campos: Object.keys(comerciais), responsavelAnterior: cadastro.responsavelId ?? null, responsavelAtual: responsavel ? responsavel.id : cadastro.responsavelId ?? null } } });
+      if (lead.status === dto.etapa && !Object.keys(comerciais).length)
+        return lead;
+      const anteriores =
+        lead.metadata &&
+        typeof lead.metadata === 'object' &&
+        !Array.isArray(lead.metadata)
+          ? lead.metadata
+          : {};
+      const atualizado = await tx.lead.update({
+        where: { id: lead.id },
+        data: {
+          status: dto.etapa,
+          updatedById: user.sub,
+          metadata: { ...anteriores, ...comerciais },
+          timeline: {
+            create: {
+              type: 'UPDATED',
+              title: 'Acompanhamento comercial atualizado',
+              description:
+                'Etapa, próxima ação, responsável ou volume mensal atualizados pelo cadastro.',
+              createdById: user.sub,
+            },
+          },
+        },
+      });
+      await tx.timelineEvent.create({
+        data: {
+          clientId: id,
+          type: 'LEAD_UPDATED',
+          title: 'Acompanhamento comercial atualizado',
+          description:
+            'Etapa, próxima ação, responsável ou volume mensal atualizados.',
+          createdById: user.sub,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          category: 'CLIENT',
+          action: 'CUSTOM',
+          userId: user.sub,
+          targetType: 'Client',
+          targetId: id,
+          message: 'Acompanhamento comercial atualizado no cadastro.',
+          details: {
+            anterior: lead.status,
+            atual: dto.etapa,
+            campos: Object.keys(comerciais),
+            responsavelAnterior: cadastro.responsavelId ?? null,
+            responsavelAtual: responsavel
+              ? responsavel.id
+              : (cadastro.responsavelId ?? null),
+          },
+        },
+      });
       return atualizado;
     });
   }
@@ -158,7 +337,13 @@ export class CadastrosService {
         user: { select: { id: true, name: true, email: true, role: true } },
         contacts: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
         leadCadastro: {
-          select: { id: true, source: true, status: true, email: true, metadata: true },
+          select: {
+            id: true,
+            source: true,
+            status: true,
+            email: true,
+            metadata: true,
+          },
         },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
@@ -166,21 +351,33 @@ export class CadastrosService {
     return cadastros.map((cadastro) => {
       const { leadCadastro, ...dadosCadastro } = cadastro;
       const metadata = leadCadastro?.metadata;
-      const responsavel = metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        && typeof metadata.responsible === 'string' ? metadata.responsible.trim() || null : null;
+      const responsavel =
+        metadata &&
+        typeof metadata === 'object' &&
+        !Array.isArray(metadata) &&
+        typeof metadata.responsible === 'string'
+          ? metadata.responsible.trim() || null
+          : null;
       return {
         ...dadosCadastro,
         responsavel: cadastro.responsavel?.name ?? responsavel,
-        leadCadastro: leadCadastro ? {
-          id: leadCadastro.id, source: leadCadastro.source,
-          status: leadCadastro.status, email: leadCadastro.email,
-        } : null,
+        leadCadastro: leadCadastro
+          ? {
+              id: leadCadastro.id,
+              source: leadCadastro.source,
+              status: leadCadastro.status,
+              email: leadCadastro.email,
+            }
+          : null,
       };
     });
   }
 
   async obter(user: AuthUser, id: string) {
-    const cadastro = await this.prisma.client.findUnique({ where: { id }, include: { responsavel: { select: { id: true, name: true } } } });
+    const cadastro = await this.prisma.client.findUnique({
+      where: { id },
+      include: { responsavel: { select: { id: true, name: true } } },
+    });
     if (!cadastro) throw new NotFoundException('Cadastro não encontrado.');
     await validarAcessoCadastro(this.prisma, user, cadastro.modalidadeCadastro);
     await validarAutoriaCadastro(this.prisma, user, cadastro);
@@ -191,10 +388,18 @@ export class CadastrosService {
     const lead = await this.prisma.lead.findUnique({ where: { id } });
     if (!lead) throw new NotFoundException('Lead não encontrado.');
     if (hasAnyRole(user, ['CONSULTORA']) && !lead.cadastroId) {
-      const vinculado = await this.prisma.client.findFirst({ where: { sourceLeadId: lead.id, ...filtroEmpresaConsultora(user) } });
-      if (!vinculado) throw new ForbiddenException('Este lead não possui um cadastro sob sua responsabilidade.');
+      const vinculado = await this.prisma.client.findFirst({
+        where: { sourceLeadId: lead.id, ...filtroEmpresaConsultora(user) },
+      });
+      if (!vinculado)
+        throw new ForbiddenException(
+          'Este lead não possui um cadastro sob sua responsabilidade.',
+        );
       const cadastro = await this.obter(user, vinculado.id);
-      return { id: cadastro.id, modalidadeCadastro: cadastro.modalidadeCadastro };
+      return {
+        id: cadastro.id,
+        modalidadeCadastro: cadastro.modalidadeCadastro,
+      };
     }
     const cadastro = lead.cadastroId
       ? await this.obter(user, lead.cadastroId)
@@ -221,7 +426,13 @@ export class CadastrosService {
         anexos: true,
       },
     });
-    return lead ? { ...lead, responsavelId: cadastro.responsavelId ?? null, responsavelNome: cadastro.responsavel?.name ?? null } : null;
+    return lead
+      ? {
+          ...lead,
+          responsavelId: cadastro.responsavelId ?? null,
+          responsavelNome: cadastro.responsavel?.name ?? null,
+        }
+      : null;
   }
 
   async criar(user: AuthUser, dto: CriarCadastroDto) {
@@ -259,8 +470,18 @@ export class CadastrosService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const origem = await capturarProspeccao(tx, user);
-        const vinculo = await resolverResponsavelComercial(tx, user, responsavelId ?? (hasAnyRole(user, ['CONSULTORA']) ? user.sub : undefined));
-        const classificacao = await resolverSegmentoCadastro(tx, { cnae: campos.cnae, segment: campos.segment, segmentoId, segmentoAutomatico });
+        const vinculo = await resolverResponsavelComercial(
+          tx,
+          user,
+          responsavelId ??
+            (hasAnyRole(user, ['CONSULTORA']) ? user.sub : undefined),
+        );
+        const classificacao = await resolverSegmentoCadastro(tx, {
+          cnae: campos.cnae,
+          segment: campos.segment,
+          segmentoId,
+          segmentoAutomatico,
+        });
         const empresaConsultoraId = vinculo?.empresaConsultoraId ?? null;
         const nomeResponsavel = vinculo?.name ?? responsavel;
         const dados = {
@@ -337,7 +558,19 @@ export class CadastrosService {
               source: source || 'manual',
               status: etapaFunil || status || 'entrada_leads',
               notes: notes || campos.notes,
-              metadata: { ...extras, segment: classificacao.segment !== undefined ? classificacao.segment : campos.segment ?? null, ...this.dadosComerciais({ proximaAcao, responsavel: nomeResponsavel, volumeMensalEstimado, fotoUrl }) },
+              metadata: {
+                ...extras,
+                segment:
+                  classificacao.segment !== undefined
+                    ? classificacao.segment
+                    : (campos.segment ?? null),
+                ...this.dadosComerciais({
+                  proximaAcao,
+                  responsavel: nomeResponsavel,
+                  volumeMensalEstimado,
+                  fotoUrl,
+                }),
+              },
               createdById: user.sub,
               updatedById: user.sub,
               ...origem,
@@ -364,11 +597,29 @@ export class CadastrosService {
           });
         } else {
           cadastro = await tx.client.create({ data: dados });
-          const lead = await this.garantirLeadFunil(tx, cadastro, user, etapaFunil || 'venda_efetivada');
-          const comerciais = this.dadosComerciais({ proximaAcao, responsavel: nomeResponsavel, volumeMensalEstimado, fotoUrl });
+          const lead = await this.garantirLeadFunil(
+            tx,
+            cadastro,
+            user,
+            etapaFunil || 'venda_efetivada',
+          );
+          const comerciais = this.dadosComerciais({
+            proximaAcao,
+            responsavel: nomeResponsavel,
+            volumeMensalEstimado,
+            fotoUrl,
+          });
           if (Object.keys(comerciais).length) {
-            const anteriores = lead.metadata && typeof lead.metadata === 'object' && !Array.isArray(lead.metadata) ? lead.metadata : {};
-            await tx.lead.update({ where: { id: lead.id }, data: { metadata: { ...anteriores, ...comerciais } } });
+            const anteriores =
+              lead.metadata &&
+              typeof lead.metadata === 'object' &&
+              !Array.isArray(lead.metadata)
+                ? lead.metadata
+                : {};
+            await tx.lead.update({
+              where: { id: lead.id },
+              data: { metadata: { ...anteriores, ...comerciais } },
+            });
           }
         }
         await tx.timelineEvent.create({
