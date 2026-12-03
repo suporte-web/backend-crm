@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { hasAnyRole } from '../common/user-roles';
+import { validarDecisaoExclusao } from '../common/permissoes-exclusao';
 import { validarEmpresaLead } from '../common/empresa-consultora-access';
 import { removerCadastroLead } from '../common/cadastros';
 import { desvincularSolicitacoesSite } from '../common/solicitacoes-site-vinculos';
@@ -16,7 +17,7 @@ import { DecideLeadDeletionDto } from './dtos/decide-lead-deletion.dto';
 import { RequestLeadDeletionDto } from './dtos/request-lead-deletion.dto';
 
 const approvers = ['ADMIN', 'GESTAO', 'COMERCIAL'];
-const person = { id: true, name: true, email: true } as const;
+const person = { id: true, name: true, email: true, role: true, roles: true } as const;
 const journey = {
   convertedClients: { select: { id: true, modalidadeCadastro: true } },
   originatedProspects: { select: { id: true } },
@@ -140,11 +141,13 @@ export class ExclusoesLeadsService {
         async (tx) => {
           const pending = await tx.leadDeletionRequest.findUnique({
             where: { id },
+            include: { requestedBy: { select: person } },
           });
           if (!pending)
             throw new NotFoundException(
               'Solicitação de exclusão de lead não encontrada.',
             );
+          validarDecisaoExclusao(user, pending.requestedBy);
           if (pending.status !== 'PENDENTE')
             throw new ConflictException('Esta solicitação já foi analisada.');
           if (!pending.leadId)

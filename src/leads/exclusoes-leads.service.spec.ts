@@ -42,6 +42,7 @@ const pending = {
   id: 'r1',
   leadId: 'l1',
   requestedById: 'autora',
+  requestedBy: { id: 'autora', role: UserRole.CONSULTORA, roles: [UserRole.CONSULTORA] },
   status: 'PENDENTE',
   reason: 'Duplicado',
 };
@@ -176,6 +177,21 @@ describe('Solicitações próprias de exclusão de Leads', () => {
       }),
     );
     expect(prisma.leadTimelineEvent.create).toHaveBeenCalled();
+  });
+  it.each(['APPROVE', 'REJECT'] as const)('bloqueia Comercial ao decidir pedido interno: %s', async (action) => {
+    prisma.leadDeletionRequest.findUnique.mockResolvedValue({
+      ...pending, requestedBy: { id: 'interno', role: UserRole.COMERCIAL },
+    });
+    await expect(service.decidir(comercial, 'r1', { action })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.leadDeletionRequest.updateMany).not.toHaveBeenCalled();
+    expect(prisma.lead.delete).not.toHaveBeenCalled();
+  });
+  it.each([UserRole.ADMIN, UserRole.GESTAO])('permite %s decidir pedido interno', async (role) => {
+    prisma.leadDeletionRequest.findUnique.mockResolvedValue({
+      ...pending, requestedBy: { id: 'interno', role: UserRole.COMERCIAL },
+    });
+    await service.decidir({ ...comercial, role }, 'r1', { action: 'REJECT' });
+    expect(prisma.leadDeletionRequest.updateMany).toHaveBeenCalled();
   });
   it('aprova preservando snapshot, chamados, conversas e resultados de importação', async () => {
     await service.decidir(comercial, 'r1', { action: 'APPROVE' });

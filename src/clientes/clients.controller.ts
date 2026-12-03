@@ -155,7 +155,7 @@ export class ClientsController {
   }
 
   @UseGuards(RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.GESTAO)
+  @Roles(UserRole.ADMIN, UserRole.GESTAO, UserRole.COMERCIAL)
   @Post('deletion-requests/:requestId/decision')
   decideDeletionRequest(
     @CurrentUser() user: AuthUser,

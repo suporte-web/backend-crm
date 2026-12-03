@@ -1,6 +1,7 @@
 import { consultaValorPropostaComercial, valorPropostaComercial } from '../common/valor-proposta-comercial';
 import { resolverPerda, historicoPerda, descricaoPerda, type DadosPerda } from '../oportunidades/motivos-perda';
 import { hasAnyRole } from '../common/user-roles';
+import { validarDecisaoExclusao } from '../common/permissoes-exclusao';
 import { resolverSegmentoCadastro } from '../segmentos/segmentos.service';
 import { excluirCadastroComHistorico } from '../common/exclusao-cadastros';
 import { normalizarContatoLead, sincronizarContatoLead } from '../common/cadastros';
@@ -96,16 +97,6 @@ export class ClientsService {
     if (!hasAnyRole(user, allowedRoles)) {
       throw new ForbiddenException(
         'Você não tem permissão para acessar este recurso.',
-      );
-    }
-  }
-
-  private ensureManagementUser(user: { sub: string; role: string; roles?: string[] }) {
-    const allowedRoles = ['ADMIN', 'GESTAO'];
-
-    if (!hasAnyRole(user, allowedRoles)) {
-      throw new ForbiddenException(
-        'Você não tem permissão para aprovar esta solicitação.',
       );
     }
   }
@@ -1802,6 +1793,7 @@ export class ClientsService {
             name: true,
             email: true,
             role: true,
+            roles: true,
           },
         },
         approvedBy: {
@@ -1941,8 +1933,6 @@ export class ClientsService {
     requestId: string,
     dto: DecideClientDeletionDto,
   ) {
-    this.ensureManagementUser(user);
-
     const request = await this.prisma.clientDeletionRequest.findUnique({
       where: { id: requestId },
       include: {
@@ -1956,6 +1946,8 @@ export class ClientsService {
             id: true,
             name: true,
             email: true,
+            role: true,
+            roles: true,
           },
         },
       },
@@ -1964,6 +1956,8 @@ export class ClientsService {
     if (!request) {
       throw new NotFoundException('Solicitação de exclusão não encontrada.');
     }
+
+    validarDecisaoExclusao(user, request.requestedBy);
 
     if (request.status !== ClientDeletionRequestStatus.PENDENTE) {
       throw new BadRequestException(
@@ -2011,7 +2005,7 @@ export class ClientsService {
             title: 'Solicitação de exclusão recusada',
             description:
               managementResponse ??
-              'A Gestão recusou a solicitação de exclusão do cliente.',
+              'A solicitação de exclusão do cliente foi recusada.',
             createdById: user.sub,
             metadata: {
               deletionRequestId: requestId,
@@ -2107,7 +2101,7 @@ export class ClientsService {
       await this.auditLogsService.create({
         category: AuditLogCategory.USER,
         action: AuditLogAction.CUSTOM,
-        message: `Acesso ao portal desativado após aprovação da Gestão: ${targetEmail}.`,
+        message: `Acesso ao portal desativado após aprovação da exclusão: ${targetEmail}.`,
         targetType: 'User',
         targetId: targetUserId,
         userId: user.sub,
@@ -2120,7 +2114,7 @@ export class ClientsService {
 
     await this.notificationsService.notifyUsers([request.requestedBy.id], {
       title: 'Cliente excluído',
-      message: `${targetName} foi excluído apos aprovação da Gestão.`,
+      message: `${targetName} foi excluído após aprovação da solicitação.`,
       link: '/clientes',
       actorId: user.sub,
       metadata: {
@@ -2131,7 +2125,7 @@ export class ClientsService {
     });
 
     return {
-      message: 'Cliente excluído com aprovação da Gestão.',
+      message: 'Cliente excluído com aprovação da solicitação.',
       request: {
         id: requestId,
         status: ClientDeletionRequestStatus.APROVADA,
